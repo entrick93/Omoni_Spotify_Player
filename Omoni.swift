@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: PlayerModel!
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = PlayerModel()
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 290), styleMask: [.borderless], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 330), styleMask: [.borderless], backing: .buffered, defer: false)
         w.center(); w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = true
         w.level = .floating; w.isMovableByWindowBackground = true
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -53,6 +53,8 @@ final class PlayerModel: ObservableObject {
     private var listener: NWListener?
     private var engine: Process?
     private var timer: Timer?
+    private var observedPlaybackFailures = 0
+    private var stoppedAfterFailures = false
     private let queue = DispatchQueue(label: "omoni.auth")
     private let keychainService = "com.omoni.player.spotify"
     private var support: URL {
@@ -64,7 +66,10 @@ final class PlayerModel: ObservableObject {
         startEngine()
         refreshToken = readKey() ?? ""
         if !refreshToken.isEmpty { renewToken() }
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            self?.refresh()
+            self?.checkPlaybackLog()
+        }
     }
     func startEngine() {
         guard let executable = Bundle.main.url(forResource: "librespot", withExtension: nil) else {
@@ -73,8 +78,11 @@ final class PlayerModel: ObservableObject {
         let task = Process(); task.executableURL = executable
         task.arguments = ["--name", "Omoni", "--device-type", "computer", "--bitrate", "160", "--system-cache", support.path, "--disable-audio-cache", "--enable-oauth"]
         let log = support.appendingPathComponent("librespot.log")
-        FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        if let handle = try? FileHandle(forWritingTo: log) { task.standardOutput = handle; task.standardError = handle }
+        guard FileManager.default.createFile(atPath: log.path, contents: Data(), attributes: [.posixPermissions: 0o600]),
+              let handle = try? FileHandle(forWritingTo: log) else {
+            message = "Could not create the playback log. Open Help for its folder."; return
+        }
+        task.standardOutput = handle; task.standardError = handle
         task.terminationHandler = { [weak self] process in
             if process.terminationStatus != 0 { DispatchQueue.main.async { self?.message = "Playback engine stopped. See Omoni/librespot.log in Application Support." } }
         }
@@ -82,6 +90,30 @@ final class PlayerModel: ObservableObject {
         catch { message = "Could not start playback engine: \(error.localizedDescription)" }
     }
     func stopEngine() { if let task = engine, task.isRunning { task.terminate() } }
+    func showPlaybackLog() {
+        let log = support.appendingPathComponent("librespot.log")
+        if FileManager.default.fileExists(atPath: log.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([log])
+        } else {
+            NSWorkspace.shared.open(support)
+            message = "The playback log could not be created. The Omoni support folder is open."
+        }
+    }
+    private func checkPlaybackLog() {
+        let log = support.appendingPathComponent("librespot.log")
+        guard let handle = try? FileHandle(forReadingFrom: log) else { return }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > 131072 ? size - 131072 : 0)
+        guard let data = try? handle.readToEnd(), let contents = String(data: data, encoding: .utf8) else { return }
+        let failures = contents.components(separatedBy: "Skipping to next track, unable").count - 1
+        if failures >= 3 && failures > observedPlaybackFailures && !stoppedAfterFailures {
+            stoppedAfterFailures = true
+            message = "Playback failed repeatedly. Open Playback Log for details."
+            if loggedIn { command("pause") }
+        }
+        observedPlaybackFailures = failures
+    }
     func signIn() {
         verifier = randomString(); state = randomString()
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -207,6 +239,7 @@ final class PlayerModel: ObservableObject {
         }
     }
     func play(_ playlist: Playlist) {
+        stoppedAfterFailures = false
         withDevice { [weak self] id in self?.api("me/player/play?device_id=\(id)", method:"PUT", body:["context_uri":playlist.uri]) { _ in self?.showLibrary = false; self?.refresh() } }
     }
     func command(_ name: String) {
@@ -220,55 +253,101 @@ final class PlayerModel: ObservableObject {
 struct PlayerView: View {
     @ObservedObject var model: PlayerModel
     var body: some View {
-        ZStack {
-            Color(red:0.18, green:0.17, blue:0.20)
-            AsyncImage(url:model.artwork) { $0.resizable().aspectRatio(contentMode:.fill) } placeholder: { Color(red:0.22, green:0.21, blue:0.24) }
-                .frame(width:520,height:330).blur(radius:18).saturation(0.35)
-            LinearGradient(colors:[.black.opacity(0.25),.black.opacity(0.85)], startPoint:.top, endPoint:.bottom)
-            VStack(alignment:.leading, spacing:0) {
-                HStack {
-                    Button(model.showLibrary ? "PLAYER" : "LIBRARY") { model.showLibrary.toggle(); if model.showLibrary { model.loadPlaylists() } }
-                        .font(.system(size:11, weight:.bold)).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
-                    Spacer()
-                    Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:12,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:30,height:30) }.buttonStyle(.plain).help("Quit Omoni")
-                }
-                if !model.loggedIn {
-                    Spacer(); Text("Your music, in focus.").font(.system(size:26,weight:.bold)).foregroundColor(.white)
-                    Text("Connect Spotify Premium to get started.").font(.system(size:11)).foregroundColor(.white.opacity(0.7)).padding(.top,4)
-                    Button("Connect Spotify") { model.signIn() }.padding(.top,12)
-                    Spacer()
-                } else if model.showLibrary {
-                    Text("Your playlists").font(.system(size:21,weight:.semibold)).foregroundColor(.white).padding(.vertical,5)
-                    ScrollView { VStack(alignment:.leading,spacing:5) {
-                        if model.playlists.isEmpty { Text("No playlists available.").font(.system(size:12)).foregroundColor(.white.opacity(0.6)) }
-                        ForEach(model.playlists) { playlist in
-                            Button(action:{ model.play(playlist) }) { HStack(spacing:10) {
-                                AsyncImage(url:playlist.image) { $0.resizable().aspectRatio(contentMode:.fill) } placeholder: { Color.white.opacity(0.15) }.frame(width:38,height:38).clipped().cornerRadius(4)
-                                Text(playlist.name).font(.system(size:14)).lineLimit(1); Spacer(); Image(systemName:"play.fill").font(.system(size:10))
-                            }.foregroundColor(.white) }.buttonStyle(.plain)
-                        }
-                    } }
-                } else {
-                    Spacer(minLength:2)
-                    Text(model.title).font(.system(size:32,weight:.bold)).lineLimit(1).foregroundColor(.white)
-                    Text(model.artist).font(.system(size:18,weight:.light)).lineLimit(1).foregroundColor(.white.opacity(0.7)).padding(.top,2)
-                    HStack(spacing:62) {
-                        Spacer(); control("backward.end.fill") { model.command("previous") }
-                        control(model.isPlaying ? "pause.fill" : "play.fill") { model.command(model.isPlaying ? "pause" : "play") }
-                        control("forward.end.fill") { model.command("next") }; Spacer()
-                    }.padding(.top,24)
-                    Spacer(minLength:8)
-                    GeometryReader { geo in ZStack(alignment:.leading) {
-                        Capsule().fill(Color.white.opacity(0.3))
-                        Capsule().fill(Color.white).frame(width:geo.size.width * CGFloat(model.duration > 0 ? min(max(model.progress/model.duration,0),1) : 0))
-                    } }.frame(height:2)
-                }
-                if !model.message.isEmpty { Text(model.message).font(.system(size:9)).foregroundColor(.white).lineLimit(2).padding(.top,4) }
-            }.padding(.horizontal,26).padding(.top,14).padding(.bottom,22)
-        }.frame(width:480,height:290).clipped().clipShape(RoundedRectangle(cornerRadius:18))
-            .overlay(RoundedRectangle(cornerRadius:18).stroke(Color.white.opacity(0.2),lineWidth:1))
+        HStack(spacing: 0) {
+            playerPane.frame(width: 390, height: 330)
+            libraryPane.frame(width: 310, height: 330)
+        }
+        .frame(width: 700, height: 330)
+        .background(Color(red: 0.12, green: 0.12, blue: 0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.20), lineWidth: 1))
     }
-    func control(_ symbol:String, action:@escaping () -> Void) -> some View {
-        Button(action:action) { Image(systemName:symbol).font(.system(size:21,weight:.semibold)).foregroundColor(.white).frame(width:40,height:40) }.buttonStyle(.plain)
+    var playerPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("OMONI").font(.system(size: 11, weight: .bold)).foregroundColor(.white.opacity(0.7))
+                Spacer()
+                Button("Playback Log") { model.showPlaybackLog() }
+                    .font(.system(size: 10)).buttonStyle(.plain).foregroundColor(.white.opacity(0.75))
+            }
+            Spacer(minLength: 14)
+            Text(model.title).font(.system(size: 29, weight: .bold)).foregroundColor(.white).lineLimit(2)
+            Text(model.artist).font(.system(size: 16, weight: .light)).foregroundColor(.white.opacity(0.7)).lineLimit(1).padding(.top, 4)
+            if !model.loggedIn {
+                Button("Connect Spotify") { model.signIn() }.padding(.top, 18)
+            } else {
+                HStack(spacing: 52) {
+                    Spacer()
+                    control("backward.end.fill", "Previous") { model.command("previous") }
+                    control(model.isPlaying ? "pause.fill" : "play.fill", "Play or pause") { model.command(model.isPlaying ? "pause" : "play") }
+                    control("forward.end.fill", "Next") { model.command("next") }
+                    Spacer()
+                }.padding(.top, 24)
+            }
+            Spacer(minLength: 14)
+            if !model.message.isEmpty {
+                Text(model.message).font(.system(size: 11)).foregroundColor(.white).lineLimit(3).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.3))
+                    Capsule().fill(Color.white).frame(width: geo.size.width * CGFloat(model.duration > 0 ? min(max(model.progress / model.duration, 0), 1) : 0))
+                }
+            }.frame(height: 2)
+        }
+        .padding(22)
+        .frame(width: 390, height: 330)
+        .background(
+            ZStack {
+                Color(red: 0.18, green: 0.17, blue: 0.20)
+                AsyncImage(url: model.artwork) { image in
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } placeholder: { Color.clear }
+                .frame(width: 390, height: 330).clipped().blur(radius: 16).saturation(0.35)
+                LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+            }.frame(width: 390, height: 330).clipped()
+        )
+        .clipped()
+    }
+    var libraryPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Your playlists").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
+                Spacer()
+                Button(action: { NSApp.terminate(nil) }) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundColor(.white.opacity(0.75)).frame(width: 28, height: 28)
+                }.buttonStyle(.plain).help("Quit Omoni")
+            }
+            if !model.loggedIn {
+                Text("Connect Spotify to see your playlists.").font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
+                Spacer()
+            } else if model.playlists.isEmpty {
+                Text("No playlists found.").font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
+                Button("Refresh") { model.loadPlaylists() }.font(.system(size: 11))
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(model.playlists) { playlist in
+                            Button(action: { model.play(playlist) }) {
+                                HStack(spacing: 10) {
+                                    AsyncImage(url: playlist.image) { image in image.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.white.opacity(0.12) }
+                                        .frame(width: 42, height: 42).clipped().cornerRadius(5)
+                                    Text(playlist.name).font(.system(size: 13)).lineLimit(2)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "play.fill").font(.system(size: 10)).foregroundColor(.white.opacity(0.6))
+                                }.foregroundColor(.white).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 310, height: 330, alignment: .topLeading)
+        .background(Color(red: 0.14, green: 0.14, blue: 0.16).opacity(0.95))
+    }
+    func control(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundColor(.white).frame(width: 40, height: 40) }.buttonStyle(.plain).help(help)
     }
 }
