@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'Omoni.swift'
+      - 'Info.plist'
+      - '.github/workflows/build-mac.yml'
 permissions:
   contents: read
 jobs:

@@ -1,0 +1,30 @@
+name: Build Omoni Web for Intel Mac
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'webplayer/**'
+      - '.github/workflows/build-web-mac.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build launcher for macOS Monterey
+        run: |
+          mkdir -p 'Omoni Web.app/Contents/MacOS' 'Omoni Web.app/Contents/Resources'
+          cp webplayer/Info.plist 'Omoni Web.app/Contents/Info.plist'
+          cp webplayer/index.html 'Omoni Web.app/Contents/Resources/index.html'
+          xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework AppKit -framework Network webplayer/OmoniWeb.swift -o 'Omoni Web.app/Contents/MacOS/OmoniWeb'
+          codesign --force --deep --sign - 'Omoni Web.app'
+          mkdir -p package
+          cp -R 'Omoni Web.app' package/
+          cp webplayer/README.txt package/
+          ditto -c -k --sequesterRsrc --keepParent package Omoni-Web-Intel-Monterey.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Omoni-Web-Intel-Monterey
+          path: Omoni-Web-Intel-Monterey.zip
+          if-no-files-found: error
