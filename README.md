@@ -1,6 +1,6 @@
-# Floatify
+# Omoni
 
-Floatify is an experimental Spotify Premium player for Intel Macs running macOS Monterey 12 or newer. It bundles the open-source librespot playback engine; Spotify's desktop app is not required. Floatify is an independent project, not an official Spotify app.
+Omoni is an experimental Spotify Premium player for Intel Macs running macOS Monterey 12 or newer. It bundles the open-source librespot playback engine; Spotify's desktop app is not required. Omoni is an independent project, not an official Spotify app.
 
 ## Before you start
 
@@ -10,12 +10,12 @@ Floatify is an experimental Spotify Premium player for Intel Macs running macOS 
 
 ## Build and run
 
-1. On your Mac, open this folder and double-click `build.command`. If macOS blocks it, Control-click it and choose Open. It builds both the playback engine and `Floatify.app` locally for Intel macOS 12. Building has not been tested on a Mac yet.
-2. Open `Floatify.app` (Control-click → Open if needed). The playback engine should open a browser for Spotify sign-in. Allow it, then return to Floatify. Credentials for the engine are cached in `~/Library/Application Support/Floatify`.
+1. On your Mac, open this folder and double-click `build.command`. If macOS blocks it, Control-click it and choose Open. It builds both the playback engine and `Omoni.app` locally for Intel macOS 12. Building has not been tested on a Mac yet.
+2. Open `Omoni.app` (Control-click → Open if needed). The playback engine should open a browser for Spotify sign-in. Allow it, then return to Omoni. Credentials for the engine are cached in `~/Library/Application Support/Omoni`.
 3. Click **Connect Spotify** and approve the separate Spotify API sign-in in your browser. The refresh token is kept in your macOS Keychain. This uses the PKCE flow and no client secret. The two sign-ins serve different parts of the app.
-4. Click **Library**, then select a playlist to start it on the Floatify device. Use previous, pause/play, and next in the main view. Drag the background to move the window. × quits Floatify and stops the playback engine.
+4. Click **Library**, then select a playlist to start it on the Omoni device. Use previous, pause/play, and next in the main view. Drag the background to move the window. × quits Omoni and stops the playback engine.
 
-The playback engine log is at `~/Library/Application Support/Floatify/librespot.log`. If the Floatify device is not found, make sure the playback sign-in completed and wait a few seconds. If sign-in fails, confirm the exact redirect URI and your Spotify developer app's access settings. To reset engine sign-in, quit the app and remove the cached credentials from that folder; to reset API sign-in, remove the `com.floatify.player.spotify` item from Keychain Access.
+The playback engine log is at `~/Library/Application Support/Omoni/librespot.log`. If the Omoni device is not found, make sure the playback sign-in completed and wait a few seconds. If sign-in fails, confirm the exact redirect URI and your Spotify developer app's access settings. To reset engine sign-in, quit the app and remove the cached credentials from that folder; to reset API sign-in, remove the `com.omoni.player.spotify` item from Keychain Access.
 
 ## Limitations
 

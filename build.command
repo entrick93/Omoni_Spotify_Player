@@ -11,13 +11,13 @@ if ! command -v cargo >/dev/null 2>&1; then
   echo "Rust and Cargo are required to build the bundled playback engine. See README.md."
   exit 1
 fi
-mkdir -p "Floatify.app/Contents/MacOS" "Floatify.app/Contents/Resources" build
-cp Info.plist "Floatify.app/Contents/Info.plist"
+mkdir -p "Omoni.app/Contents/MacOS" "Omoni.app/Contents/Resources" build
+cp Info.plist "Omoni.app/Contents/Info.plist"
 echo "Building the Spotify playback engine. This may take several minutes..."
 cargo install librespot --version 0.8.0 --locked --root "$PWD/build" --force
-cp build/bin/librespot "Floatify.app/Contents/Resources/librespot"
-echo "Building Floatify..."
-xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework SwiftUI -framework AppKit -framework Network -framework Security -framework CryptoKit Floatify.swift -o "Floatify.app/Contents/MacOS/Floatify"
-codesign --force --deep --sign - "Floatify.app"
-echo "Built Floatify.app. Open it from this folder."
+cp build/bin/librespot "Omoni.app/Contents/Resources/librespot"
+echo "Building Omoni..."
+xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework SwiftUI -framework AppKit -framework Network -framework Security -framework CryptoKit Omoni.swift -o "Omoni.app/Contents/MacOS/Omoni"
+codesign --force --deep --sign - "Omoni.app"
+echo "Built Omoni.app. Open it from this folder."
 read -r -p "Press Return to close. "

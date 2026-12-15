@@ -4,7 +4,7 @@ import Network
 import CryptoKit
 import Security
 
-@main struct FloatifyApp: App {
+@main struct OmoniApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body: some Scene { Settings { EmptyView() } }
 }
@@ -36,7 +36,7 @@ final class PlayerModel: ObservableObject {
     // Spotify client IDs are public. This app never uses a client secret.
     private let clientID = "5162d76f49c2454ab0d070c59d13001f"
     private let redirect = "http://127.0.0.1:8888/callback"
-    @Published var title = "Floatify"
+    @Published var title = "Omoni"
     @Published var artist = "Connect your Spotify account"
     @Published var artwork: URL?
     @Published var isPlaying = false
@@ -53,10 +53,10 @@ final class PlayerModel: ObservableObject {
     private var listener: NWListener?
     private var engine: Process?
     private var timer: Timer?
-    private let queue = DispatchQueue(label: "floatify.auth")
-    private let keychainService = "com.floatify.player.spotify"
+    private let queue = DispatchQueue(label: "omoni.auth")
+    private let keychainService = "com.omoni.player.spotify"
     private var support: URL {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Floatify", isDirectory: true)
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Omoni", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return url
     }
@@ -71,12 +71,12 @@ final class PlayerModel: ObservableObject {
             message = "Playback engine missing. Rebuild the app."; return
         }
         let task = Process(); task.executableURL = executable
-        task.arguments = ["--name", "Floatify", "--device-type", "computer", "--bitrate", "160", "--system-cache", support.path, "--disable-audio-cache", "--enable-oauth"]
+        task.arguments = ["--name", "Omoni", "--device-type", "computer", "--bitrate", "160", "--system-cache", support.path, "--disable-audio-cache", "--enable-oauth"]
         let log = support.appendingPathComponent("librespot.log")
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
         if let handle = try? FileHandle(forWritingTo: log) { task.standardOutput = handle; task.standardError = handle }
         task.terminationHandler = { [weak self] process in
-            if process.terminationStatus != 0 { DispatchQueue.main.async { self?.message = "Playback engine stopped. See Floatify/librespot.log in Application Support." } }
+            if process.terminationStatus != 0 { DispatchQueue.main.async { self?.message = "Playback engine stopped. See Omoni/librespot.log in Application Support." } }
         }
         do { try task.run(); engine = task }
         catch { message = "Could not start playback engine: \(error.localizedDescription)" }
@@ -101,7 +101,7 @@ final class PlayerModel: ObservableObject {
                     let receivedState = items.first(where: { $0.name == "state" })?.value
                     let code = items.first(where: { $0.name == "code" })?.value
                     let valid = components?.path == "/callback" && receivedState == self.state && code != nil
-                    let body = valid ? "Sign-in received. You may return to Floatify." : "Sign-in failed. Return to Floatify and try again."
+                    let body = valid ? "Sign-in received. You may return to Omoni." : "Sign-in failed. Return to Omoni and try again."
                     let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                     connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
                     if valid, let code = code {
@@ -165,7 +165,7 @@ final class PlayerModel: ObservableObject {
             DispatchQueue.main.async {
                 if status == 401 { self.renewToken(); return }
                 guard (200..<300).contains(status) else {
-                    if status != 0 { self.message = "Spotify request failed (\(status)). Check Premium, app access, and the Floatify device." }
+                    if status != 0 { self.message = "Spotify request failed (\(status)). Check Premium, app access, and the Omoni device." }
                     else if let error = error { self.message = error.localizedDescription }
                     return
                 }
@@ -200,8 +200,8 @@ final class PlayerModel: ObservableObject {
     func withDevice(_ action: @escaping (String) -> Void) {
         api("me/player/devices") { [weak self] data in
             let devices = data?["devices"] as? [[String:Any]] ?? []
-            guard let device = devices.first(where: { ($0["name"] as? String) == "Floatify" }), let id = device["id"] as? String else {
-                self?.message = "Floatify is not connected yet. Complete the playback sign-in in your browser, then try again."; return
+            guard let device = devices.first(where: { ($0["name"] as? String) == "Omoni" }), let id = device["id"] as? String else {
+                self?.message = "Omoni is not connected yet. Complete the playback sign-in in your browser, then try again."; return
             }
             action(id)
         }
@@ -230,7 +230,7 @@ struct PlayerView: View {
                     Button(model.showLibrary ? "PLAYER" : "LIBRARY") { model.showLibrary.toggle(); if model.showLibrary { model.loadPlaylists() } }
                         .font(.system(size:9, weight:.bold)).tracking(1.2).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
                     Spacer()
-                    Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:10,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:24,height:24) }.buttonStyle(.plain).help("Quit Floatify")
+                    Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:10,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:24,height:24) }.buttonStyle(.plain).help("Quit Omoni")
                 }
                 if !model.loggedIn {
                     Spacer(); Text("Your music, in focus.").font(.system(size:21,weight:.bold)).foregroundColor(.white)
