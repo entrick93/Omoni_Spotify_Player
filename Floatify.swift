@@ -97,62 +97,54 @@ final class SpotifyModel: ObservableObject {
 
 struct PlayerView: View {
     @ObservedObject var model: SpotifyModel
-    private let green = Color(red: 0.45, green: 0.93, blue: 0.61)
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Circle().fill(green).frame(width: 6, height: 6)
-                Text("FLOATIFY").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.6).foregroundColor(.white.opacity(0.65))
-                Spacer()
-                Text(model.isPlaying ? "NOW PLAYING" : "SPOTIFY").font(.system(size: 9, weight: .semibold)).tracking(1.0).foregroundColor(.white.opacity(0.38))
-                Button(action: { NSApp.terminate(nil) }) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.45)).frame(width: 20, height: 20) }.buttonStyle(.plain).help("Quit Floatify")
-            }
-            .padding(.bottom, 14)
-            HStack(spacing: 13) {
-                AsyncImage(url: model.artwork) { image in image.resizable().aspectRatio(contentMode: .fill) } placeholder: {
-                    ZStack { Color.white.opacity(0.08); Image(systemName: "music.note").font(.system(size: 20)).foregroundColor(.white.opacity(0.32)) }
+        ZStack {
+            Color(red: 0.15, green: 0.15, blue: 0.18)
+            AsyncImage(url: model.artwork) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: { Color(red: 0.21, green: 0.20, blue: 0.25) }
+                .frame(width: 390, height: 248).blur(radius: 18).saturation(0.35)
+            LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.80)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button(action: { NSApp.terminate(nil) }) {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white.opacity(0.7)).frame(width: 25, height: 25)
+                    }.buttonStyle(.plain).help("Quit Floatify")
                 }
-                .frame(width: 60, height: 60).clipped().cornerRadius(9)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.title).font(.system(size: 15, weight: .semibold)).foregroundColor(.white).lineLimit(1)
-                    Text(model.artist).font(.system(size: 12)).foregroundColor(.white.opacity(0.58)).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(model.title).font(.system(size: 25, weight: .bold)).lineLimit(1).foregroundColor(.white)
+                Text(model.artist).font(.system(size: 16, weight: .light)).lineLimit(1)
+                    .foregroundColor(.white.opacity(0.65)).padding(.top, 2)
+                HStack(spacing: 48) {
+                    Spacer()
+                    control("backward.end.fill", "Previous track") { model.run("previous track") }
+                    control(model.isPlaying ? "pause.fill" : "play.fill", model.isRunning ? "Play or pause" : "Open Spotify") { model.run("playpause") }
+                    control("forward.end.fill", "Next track") { model.run("next track") }
+                    Spacer()
+                }.padding(.top, 21)
+                Spacer(minLength: 8)
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.30))
+                        Capsule().fill(Color.white.opacity(0.9))
+                            .frame(width: geometry.size.width * CGFloat(model.duration > 0 ? min(max(model.position / model.duration, 0), 1) : 0))
+                    }
+                }.frame(height: 2)
+                if !model.message.isEmpty {
+                    Text(model.message).font(.system(size: 9)).foregroundColor(.white).lineLimit(2).padding(.top, 4)
                 }
-                Spacer(minLength: 0)
-            }
-            .padding(.bottom, 14)
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.12))
-                    Capsule().fill(green).frame(width: geometry.size.width * CGFloat(model.duration > 0 ? min(max(model.position / model.duration, 0), 1) : 0))
-                }
-            }.frame(height: 3)
-            HStack {
-                Text(time(model.position))
-                Spacer()
-                Text(time(model.duration))
-            }.font(.system(size: 9, design: .monospaced)).foregroundColor(.white.opacity(0.36)).padding(.top, 5)
-            HStack(spacing: 24) {
-                Spacer()
-                control("backward.end.fill", "Previous track") { model.run("previous track") }
-                Button(action: { model.run("playpause") }) {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold)).foregroundColor(Color.black.opacity(0.9)).frame(width: 34, height: 34).background(green).clipShape(Circle())
-                }.buttonStyle(.plain).help(model.isRunning ? "Play or pause" : "Open Spotify")
-                control("forward.end.fill", "Next track") { model.run("next track") }
-                Spacer()
-            }.padding(.top, 5)
-            if !model.message.isEmpty { Text(model.message).font(.system(size: 9)).foregroundColor(.orange).lineLimit(2).padding(.top, 3) }
+            }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 17)
         }
-        .padding(16)
-        .frame(width: 360, height: 218, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(red: 0.07, green: 0.10, blue: 0.09).opacity(0.92)))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.13), lineWidth: 1))
+        .frame(width: 360, height: 218).clipped()
         .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.20), lineWidth: 1))
     }
     func control(_ image: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: image).font(.system(size: 13)).foregroundColor(.white.opacity(0.82)).frame(width: 22, height: 28) }.buttonStyle(.plain).help(help)
-    }
-    func time(_ seconds: Double) -> String {
-        let s = seconds.isFinite ? max(0, Int(seconds)) : 0
-        return String(format: "%d:%02d", s / 60, s % 60)
+        Button(action: action) {
+            Image(systemName: image).font(.system(size: 19, weight: .semibold))
+                .foregroundColor(.white.opacity(0.92)).frame(width: 30, height: 30)
+        }.buttonStyle(.plain).help(help)
     }
 }
