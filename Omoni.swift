@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: PlayerModel!
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = PlayerModel()
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 218), styleMask: [.borderless], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 290), styleMask: [.borderless], backing: .buffered, defer: false)
         w.center(); w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = true
         w.level = .floating; w.isMovableByWindowBackground = true
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -223,40 +223,40 @@ struct PlayerView: View {
         ZStack {
             Color(red:0.18, green:0.17, blue:0.20)
             AsyncImage(url:model.artwork) { $0.resizable().aspectRatio(contentMode:.fill) } placeholder: { Color(red:0.22, green:0.21, blue:0.24) }
-                .frame(width:400,height:260).blur(radius:18).saturation(0.35)
+                .frame(width:520,height:330).blur(radius:18).saturation(0.35)
             LinearGradient(colors:[.black.opacity(0.25),.black.opacity(0.85)], startPoint:.top, endPoint:.bottom)
             VStack(alignment:.leading, spacing:0) {
                 HStack {
                     Button(model.showLibrary ? "PLAYER" : "LIBRARY") { model.showLibrary.toggle(); if model.showLibrary { model.loadPlaylists() } }
-                        .font(.system(size:9, weight:.bold)).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
+                        .font(.system(size:11, weight:.bold)).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
                     Spacer()
-                    Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:10,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:24,height:24) }.buttonStyle(.plain).help("Quit Omoni")
+                    Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:12,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:30,height:30) }.buttonStyle(.plain).help("Quit Omoni")
                 }
                 if !model.loggedIn {
-                    Spacer(); Text("Your music, in focus.").font(.system(size:21,weight:.bold)).foregroundColor(.white)
+                    Spacer(); Text("Your music, in focus.").font(.system(size:26,weight:.bold)).foregroundColor(.white)
                     Text("Connect Spotify Premium to get started.").font(.system(size:11)).foregroundColor(.white.opacity(0.7)).padding(.top,4)
                     Button("Connect Spotify") { model.signIn() }.padding(.top,12)
                     Spacer()
                 } else if model.showLibrary {
-                    Text("Your playlists").font(.system(size:18,weight:.semibold)).foregroundColor(.white).padding(.vertical,5)
+                    Text("Your playlists").font(.system(size:21,weight:.semibold)).foregroundColor(.white).padding(.vertical,5)
                     ScrollView { VStack(alignment:.leading,spacing:5) {
                         if model.playlists.isEmpty { Text("No playlists available.").font(.system(size:12)).foregroundColor(.white.opacity(0.6)) }
                         ForEach(model.playlists) { playlist in
                             Button(action:{ model.play(playlist) }) { HStack(spacing:10) {
-                                AsyncImage(url:playlist.image) { $0.resizable().aspectRatio(contentMode:.fill) } placeholder: { Color.white.opacity(0.15) }.frame(width:28,height:28).clipped().cornerRadius(4)
-                                Text(playlist.name).font(.system(size:12)).lineLimit(1); Spacer(); Image(systemName:"play.fill").font(.system(size:10))
+                                AsyncImage(url:playlist.image) { $0.resizable().aspectRatio(contentMode:.fill) } placeholder: { Color.white.opacity(0.15) }.frame(width:38,height:38).clipped().cornerRadius(4)
+                                Text(playlist.name).font(.system(size:14)).lineLimit(1); Spacer(); Image(systemName:"play.fill").font(.system(size:10))
                             }.foregroundColor(.white) }.buttonStyle(.plain)
                         }
                     } }
                 } else {
                     Spacer(minLength:2)
-                    Text(model.title).font(.system(size:25,weight:.bold)).lineLimit(1).foregroundColor(.white)
-                    Text(model.artist).font(.system(size:15,weight:.light)).lineLimit(1).foregroundColor(.white.opacity(0.7)).padding(.top,2)
-                    HStack(spacing:48) {
+                    Text(model.title).font(.system(size:32,weight:.bold)).lineLimit(1).foregroundColor(.white)
+                    Text(model.artist).font(.system(size:18,weight:.light)).lineLimit(1).foregroundColor(.white.opacity(0.7)).padding(.top,2)
+                    HStack(spacing:62) {
                         Spacer(); control("backward.end.fill") { model.command("previous") }
                         control(model.isPlaying ? "pause.fill" : "play.fill") { model.command(model.isPlaying ? "pause" : "play") }
                         control("forward.end.fill") { model.command("next") }; Spacer()
-                    }.padding(.top,18)
+                    }.padding(.top,24)
                     Spacer(minLength:8)
                     GeometryReader { geo in ZStack(alignment:.leading) {
                         Capsule().fill(Color.white.opacity(0.3))
@@ -264,11 +264,11 @@ struct PlayerView: View {
                     } }.frame(height:2)
                 }
                 if !model.message.isEmpty { Text(model.message).font(.system(size:9)).foregroundColor(.white).lineLimit(2).padding(.top,4) }
-            }.padding(.horizontal,20).padding(.top,10).padding(.bottom,16)
-        }.frame(width:360,height:218).clipped().clipShape(RoundedRectangle(cornerRadius:18))
+            }.padding(.horizontal,26).padding(.top,14).padding(.bottom,22)
+        }.frame(width:480,height:290).clipped().clipShape(RoundedRectangle(cornerRadius:18))
             .overlay(RoundedRectangle(cornerRadius:18).stroke(Color.white.opacity(0.2),lineWidth:1))
     }
     func control(_ symbol:String, action:@escaping () -> Void) -> some View {
-        Button(action:action) { Image(systemName:symbol).font(.system(size:18,weight:.semibold)).foregroundColor(.white).frame(width:30,height:30) }.buttonStyle(.plain)
+        Button(action:action) { Image(systemName:symbol).font(.system(size:21,weight:.semibold)).foregroundColor(.white).frame(width:40,height:40) }.buttonStyle(.plain)
     }
 }
