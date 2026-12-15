@@ -1,0 +1,36 @@
+name: Build Floatify for Intel Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Build librespot
+        run: |
+          cargo install librespot --version 0.8.0 --locked --target x86_64-apple-darwin --root "$RUNNER_TEMP/librespot"
+      - name: Build app
+        run: |
+          mkdir -p Floatify.app/Contents/MacOS Floatify.app/Contents/Resources
+          cp Info.plist Floatify.app/Contents/Info.plist
+          cp "$RUNNER_TEMP/librespot/bin/librespot" Floatify.app/Contents/Resources/librespot
+          xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework SwiftUI -framework AppKit -framework Network -framework Security -framework CryptoKit Floatify.swift -o Floatify.app/Contents/MacOS/Floatify
+          codesign --force --deep --sign - Floatify.app
+          ditto -c -k --sequesterRsrc --keepParent Floatify.app Floatify-Intel-Monterey.zip
+      - name: Save downloadable app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Floatify-Intel-Monterey
+          path: Floatify-Intel-Monterey.zip
+          if-no-files-found: error
