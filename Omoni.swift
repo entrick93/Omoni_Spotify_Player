@@ -228,7 +228,7 @@ struct PlayerView: View {
             VStack(alignment:.leading, spacing:0) {
                 HStack {
                     Button(model.showLibrary ? "PLAYER" : "LIBRARY") { model.showLibrary.toggle(); if model.showLibrary { model.loadPlaylists() } }
-                        .font(.system(size:9, weight:.bold)).tracking(1.2).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
+                        .font(.system(size:9, weight:.bold)).buttonStyle(.plain).foregroundColor(.white.opacity(0.8))
                     Spacer()
                     Button(action:{ NSApp.terminate(nil) }) { Image(systemName:"xmark").font(.system(size:10,weight:.bold)).foregroundColor(.white.opacity(0.7)).frame(width:24,height:24) }.buttonStyle(.plain).help("Quit Omoni")
                 }
