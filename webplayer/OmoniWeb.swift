@@ -6,6 +6,8 @@ import ApplicationServices
 @main final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var listener: NWListener?
     private var statusItem: NSStatusItem?
+    private var controls: [NSStatusItem] = []
+    private var playItem: NSStatusItem?
     private let queue = DispatchQueue(label: "com.omoni.web.server")
     private var commands: [[String: String]] = []
     private var snapshot: [String: Any] = [:]
@@ -13,8 +15,15 @@ import ApplicationServices
     private var hasPrompted = false
     static func main() { let app = NSApplication.shared; let delegate = AppDelegate(); app.delegate = delegate; app.setActivationPolicy(.accessory); app.run(); _ = delegate }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Omoni")
+        // New status items are inserted to the left, so add controls in reverse order.
+        let next = makeControl("forward.end.fill", label: "Next track", action: #selector(nextTrack))
+        let play = makeControl("play.fill", label: "Play", action: #selector(togglePlayback))
+        let previous = makeControl("backward.end.fill", label: "Previous track", action: #selector(previousTrack))
+        controls = [next, play, previous]; playItem = play
+        let item = NSStatusBar.system.statusItem(withLength: 28)
+        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Omoni Music Player library")
+        item.button?.toolTip = "Omoni Music Player — library and search"
+        item.button?.setAccessibilityLabel("Omoni Music Player, library and search")
         let menu = NSMenu(); menu.delegate = self; item.menu = menu; statusItem = item
         do {
             let params = NWParameters.tcp; params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 8888)
@@ -30,14 +39,25 @@ import ApplicationServices
             server.start(queue: queue)
         } catch { let alert = NSAlert(); alert.messageText = "Omoni couldn’t start"; alert.informativeText = error.localizedDescription; alert.runModal(); NSApp.terminate(nil) }
     }
+    private func makeControl(_ symbol: String, label: String, action: Selector) -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: 28)
+        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.button?.toolTip = label; item.button?.setAccessibilityLabel(label)
+        item.button?.target = self; item.button?.action = action
+        return item
+    }
+    private func updatePlayIcon() {
+        let playing = snapshot["playing"] as? Bool == true
+        let label = playing ? "Pause" : "Play"
+        playItem?.button?.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: label)
+        playItem?.button?.toolTip = label; playItem?.button?.setAccessibilityLabel(label)
+    }
     func menuWillOpen(_ menu: NSMenu) {
         menu.removeAllItems()
         let title = (snapshot["title"] as? String) ?? "Omoni"
         let artist = (snapshot["artist"] as? String) ?? "Open Omoni to connect"
         let heading = NSMenuItem(title: String(title.prefix(55)), action: nil, keyEquivalent: ""); heading.isEnabled = false; menu.addItem(heading)
         let subheading = NSMenuItem(title: String(artist.prefix(55)), action: nil, keyEquivalent: ""); subheading.isEnabled = false; menu.addItem(subheading)
-        menu.addItem(.separator())
-        add(menu, "Previous Track", #selector(previousTrack)); add(menu, (snapshot["playing"] as? Bool == true) ? "Pause" : "Play", #selector(togglePlayback)); add(menu, "Next Track", #selector(nextTrack))
         menu.addItem(.separator())
         add(menu, "Search Songs and Artists…", #selector(search))
         submenu(menu, title: "Search Results", key: "results")
@@ -93,7 +113,7 @@ import ApplicationServices
         } else if internalRequest && method == "GET" && path == "/command" {
             response = (try? JSONSerialization.data(withJSONObject:["commands":commands])) ?? Data("{}".utf8); commands.removeAll()
         } else if internalRequest && method == "POST" && path == "/state", let state = (try? JSONSerialization.jsonObject(with: body)) as? [String:Any] {
-            DispatchQueue.main.async { self.snapshot = state }
+            DispatchQueue.main.async { self.snapshot = state; self.updatePlayIcon() }
         } else if internalRequest && method == "GET" && path == "/auth" {
             response = (try? JSONSerialization.data(withJSONObject:["refresh":self.readKey() ?? ""])) ?? Data("{}".utf8)
         } else if internalRequest && method == "POST" && path == "/auth", let data = (try? JSONSerialization.jsonObject(with:body)) as? [String:String] {
@@ -138,7 +158,7 @@ import ApplicationServices
             guard AXUIElementCopyAttributeValue(ax,kAXWindowsAttribute as CFString,&value) == .success, let windows = value as? [AXUIElement] else { continue }
             for window in windows {
                 var title: CFTypeRef?; AXUIElementCopyAttributeValue(window,kAXTitleAttribute as CFString,&title)
-                if (title as? String) == "Omoni" {
+                if (title as? String) == "Omoni Music Player" {
                     let result = AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString, minimized ? kCFBooleanTrue : kCFBooleanFalse)
                     if result == .success { if !minimized { app.activate(options:[.activateIgnoringOtherApps]) }; return true }
                 }
