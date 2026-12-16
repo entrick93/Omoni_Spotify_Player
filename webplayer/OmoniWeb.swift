@@ -6,8 +6,8 @@ import ApplicationServices
 @main final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var listener: NWListener?
     private var statusItem: NSStatusItem?
-    private var controls: [NSStatusItem] = []
-    private var playItem: NSStatusItem?
+    private var playButton: NSButton?
+    private var libraryMenu: NSMenu?
     private let queue = DispatchQueue(label: "com.omoni.web.server")
     private var commands: [[String: String]] = []
     private var snapshot: [String: Any] = [:]
@@ -15,16 +15,14 @@ import ApplicationServices
     private var quitting = false
     static func main() { let app = NSApplication.shared; let delegate = AppDelegate(); app.delegate = delegate; app.setActivationPolicy(.accessory); app.run(); _ = delegate }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // New status items are inserted to the left, so add controls in reverse order.
-        let next = makeControl("forward.end.fill", label: "Next track", action: #selector(nextTrack))
-        let play = makeControl("play.fill", label: "Play", action: #selector(togglePlayback))
-        let previous = makeControl("backward.end.fill", label: "Previous track", action: #selector(previousTrack))
-        controls = [next, play, previous]; playItem = play
-        let item = NSStatusBar.system.statusItem(withLength: 28)
-        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Omoni Music Player library")
-        item.button?.toolTip = "Omoni Music Player — library and search"
-        item.button?.setAccessibilityLabel("Omoni Music Player, library and search")
-        let menu = NSMenu(); menu.delegate = self; item.menu = menu; statusItem = item
+        // Keep all four controls together so macOS cannot separate them.
+        let item = NSStatusBar.system.statusItem(withLength: 100)
+        guard let bar = item.button else { return }
+        let menu = NSMenu(); menu.delegate = self; libraryMenu = menu; statusItem = item
+        addBarButton(to: bar, x: 0, symbol: "music.note", label: "Library and search", action: #selector(showLibraryMenu(_:)))
+        addBarButton(to: bar, x: 25, symbol: "backward.end.fill", label: "Previous track", action: #selector(previousTrack))
+        playButton = addBarButton(to: bar, x: 50, symbol: "play.fill", label: "Play", action: #selector(togglePlayback))
+        addBarButton(to: bar, x: 75, symbol: "forward.end.fill", label: "Next track", action: #selector(nextTrack))
         do {
             let params = NWParameters.tcp; params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 8888)
             let server = try NWListener(using: params); listener = server
@@ -39,18 +37,22 @@ import ApplicationServices
             server.start(queue: queue)
         } catch { let alert = NSAlert(); alert.messageText = "Omoni couldn’t start"; alert.informativeText = error.localizedDescription; alert.runModal(); NSApp.terminate(nil) }
     }
-    private func makeControl(_ symbol: String, label: String, action: Selector) -> NSStatusItem {
-        let item = NSStatusBar.system.statusItem(withLength: 28)
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.button?.toolTip = label; item.button?.setAccessibilityLabel(label)
-        item.button?.target = self; item.button?.action = action
-        return item
+    @discardableResult private func addBarButton(to bar: NSStatusBarButton, x: CGFloat, symbol: String, label: String, action: Selector) -> NSButton {
+        let button = NSButton(frame: NSRect(x: x, y: 0, width: 25, height: NSStatusBar.system.thickness))
+        button.isBordered = false; button.imagePosition = .imageOnly
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        button.image?.isTemplate = true; button.toolTip = label; button.setAccessibilityLabel(label)
+        button.target = self; button.action = action; bar.addSubview(button)
+        return button
+    }
+    @objc private func showLibraryMenu(_ sender: NSButton) {
+        libraryMenu?.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: sender)
     }
     private func updatePlayIcon() {
         let playing = snapshot["playing"] as? Bool == true
         let label = playing ? "Pause" : "Play"
-        playItem?.button?.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: label)
-        playItem?.button?.toolTip = label; playItem?.button?.setAccessibilityLabel(label)
+        playButton?.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: label)
+        playButton?.image?.isTemplate = true; playButton?.toolTip = label; playButton?.setAccessibilityLabel(label)
     }
     func menuWillOpen(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -58,6 +60,10 @@ import ApplicationServices
         let artist = (snapshot["artist"] as? String) ?? "Open Omoni to connect"
         let heading = NSMenuItem(title: String(title.prefix(55)), action: nil, keyEquivalent: ""); heading.isEnabled = false; menu.addItem(heading)
         let subheading = NSMenuItem(title: String(artist.prefix(55)), action: nil, keyEquivalent: ""); subheading.isEnabled = false; menu.addItem(subheading)
+        menu.addItem(.separator())
+        add(menu, "Previous Track", #selector(previousTrack))
+        add(menu, (snapshot["playing"] as? Bool == true) ? "Pause" : "Play", #selector(togglePlayback))
+        add(menu, "Next Track", #selector(nextTrack))
         menu.addItem(.separator())
         add(menu, "Search Songs and Artists…", #selector(search))
         submenu(menu, title: "Search Results", key: "results")
@@ -147,12 +153,13 @@ import ApplicationServices
     private func minimizeOmoni(interactive: Bool) {
         guard AXIsProcessTrusted() else {
             if interactive {
-                let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                _ = AXIsProcessTrustedWithOptions(options)
-                let alert = NSAlert(); alert.messageText = "Allow Omoni to hide its window"
-                alert.informativeText = "In System Preferences → Security & Privacy → Privacy → Accessibility, enable Omoni Web. Then choose Hide Omoni Window again."
-                alert.addButton(withTitle: "Open Privacy Settings"); alert.addButton(withTitle: "Not Now")
-                if alert.runModal() == .alertFirstButtonReturn, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert(); alert.messageText = "Omoni cannot access window controls yet"
+                alert.informativeText = "In System Preferences → Security & Privacy → Privacy → Accessibility, enable this exact copy of Omoni. If it is already checked, remove the old Omoni entry and add this copy again, then quit and reopen Omoni.\n\nCurrent app: \(Bundle.main.bundleURL.path)"
+                alert.addButton(withTitle: "Open Privacy Settings"); alert.addButton(withTitle: "Show This App"); alert.addButton(withTitle: "Not Now")
+                let choice = alert.runModal()
+                if choice == .alertFirstButtonReturn, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+                else if choice == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
             }
             return
         }
