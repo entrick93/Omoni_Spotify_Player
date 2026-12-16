@@ -1,11 +1,9 @@
-OMONI MUSIC PLAYER — MENU BAR PLAYER FOR INTEL MAC / MACOS MONTEREY
+OMONI MUSIC PLAYER — EXPERIMENTAL DOCK-FREE CHROME MODE
 
-1. Quit the previous Omoni using its menu-bar icon and close its Omoni player window in Chrome. Unzip this update and replace the previous Omoni Web.app.
-2. Open Omoni Web.app. If macOS blocks it, Control-click it and choose Open.
-3. Omoni starts its own separate Chrome process and profile. On the first launch, sign in to Spotify Premium in the Omoni window and allow the requested library access. Its own Chrome window is hidden after the player connects. Your regular Chrome windows are not part of Omoni's profile.
-4. Use the music-note menu in the Mac menu bar to browse playlists, saved albums, liked songs and search. Use the previous, play/pause and next icons beside it. After a menu-bar search, reopen the menu and choose Search Results.
-5. Show Player Window opens Omoni's native controls. Its red close button hides that window while playback continues. Show Spotify Sign-in opens the separate Chrome window when you need to sign in. Quit Omoni stops the player and closes its dedicated Chrome process.
+1. Quit the previous Omoni from its menu bar icon and close its Omoni Chrome window. Unzip this update and replace the previous Omoni Web.app.
+2. Open Omoni Web.app. If macOS blocks it, Control-click it and choose Open. If requested, allow access to Omoni's existing Keychain entry.
+3. Omoni will open its separate Chrome window if Spotify needs sign-in. Sign in to Spotify Premium and grant library access. After connection, it will try switching to a windowless Chrome process; a Spotify session stored in your macOS Keychain is reused on future starts.
+4. Use the music-note menu for playlists, albums, liked songs and search; use the adjacent previous, play/pause and next icons for playback. After searching, reopen the menu and choose Search Results.
+5. This is experimental. Spotify's protected audio may not work in windowless Chrome, even if the app connects. If audio does not play or a Chrome Dock icon still appears, choose Use Chrome Window Instead from Omoni's music-note menu. That restores the prior playback method. You can try the experiment again later with Try Chrome Without Dock Icon. Switching modes stops current playback.
 
-Omoni remembers the Spotify refresh token in your macOS Keychain and keeps Chrome cookies in its own profile. It does not store your Spotify password itself. Sign Out removes the Omoni refresh token. Your Mac may ask once to allow the updated app to access its existing Keychain entry. Spotify can still require you to sign in again if the saved session expires or is revoked.
-
-Google Chrome and Spotify Premium are required. The browser process remains running in the background while Omoni plays. Your Spotify developer app must have Web Playback SDK enabled and http://127.0.0.1:8888/callback configured as a redirect URI. Your client secret is not included. The launcher is locally signed and not notarized. Spotify's developer-mode limits may affect library access.
+Chrome must be installed, and Spotify Premium and a network connection are required. Omoni uses an isolated Chrome profile and does not change your normal Chrome profile. It stores the Spotify refresh token in macOS Keychain; it does not store your Spotify password itself. Spotify may require sign-in again when the session expires or is revoked. Your Spotify developer app must have Web Playback SDK enabled and http://127.0.0.1:8888/callback configured as a redirect URI. The client secret is not included. Developer-mode limits may affect library access. The launcher is locally signed and not notarized.

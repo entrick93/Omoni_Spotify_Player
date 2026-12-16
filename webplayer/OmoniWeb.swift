@@ -20,6 +20,10 @@ import Security
     private var chromeApp: NSRunningApplication?
     private var launchingChrome = false
     private var hideWhenReady = false
+    private var headlessProcess: Process?
+    private var switchingPlayer = false
+    private let headlessPreference = "experimentalHeadlessChrome"
+    private var prefersHeadless: Bool { UserDefaults.standard.object(forKey: headlessPreference) as? Bool ?? true }
     static func main() { let app = NSApplication.shared; let delegate = AppDelegate(); app.delegate = delegate; app.setActivationPolicy(.accessory); app.run(); _ = delegate }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Keep all four controls together so macOS cannot separate them.
@@ -36,7 +40,7 @@ import Security
             server.newConnectionHandler = { [weak self] connection in guard let self = self else { return }; connection.start(queue: self.queue); self.receive(connection, Data()) }
             server.stateUpdateHandler = { [weak self] state in
                 switch state {
-                case .ready: DispatchQueue.main.async { self?.openPlayer() }
+                case .ready: DispatchQueue.main.async { self?.startPreferredPlayer() }
                 case .failed(let error): DispatchQueue.main.async { let alert = NSAlert(); alert.messageText = "Omoni couldn’t start"; alert.informativeText = "Quit any other Omoni app and try again.\n\n\(error.localizedDescription)"; alert.runModal(); NSApp.terminate(nil) }
                 default: break
                 }
@@ -84,7 +88,10 @@ import Security
         submenu(menu, title: "Liked Songs", key: "liked")
         add(menu, "Refresh Library", #selector(refreshLibrary))
         if let problem = snapshot["message"] as? String, !problem.isEmpty { menu.addItem(.separator()); let m = NSMenuItem(title: String(problem.prefix(80)), action: nil, keyEquivalent: ""); m.isEnabled = false; menu.addItem(m) }
-        menu.addItem(.separator()); add(menu, "Show Player Window", #selector(showPlayer)); add(menu, "Hide Player Window", #selector(hidePlayer)); add(menu, "Show Spotify Sign-in", #selector(showSignIn)); add(menu, "Sign Out", #selector(signOut)); add(menu, "Quit Omoni", #selector(quit))
+        menu.addItem(.separator()); add(menu, "Show Player Window", #selector(showPlayer)); add(menu, "Hide Player Window", #selector(hidePlayer)); add(menu, "Show Spotify Sign-in", #selector(showSignIn))
+        if prefersHeadless { add(menu, "Use Chrome Window Instead", #selector(useWindowedChrome)) }
+        else { add(menu, "Try Chrome Without Dock Icon", #selector(useHeadlessChrome)) }
+        add(menu, "Sign Out", #selector(signOut)); add(menu, "Quit Omoni", #selector(quit))
     }
     private func add(_ menu: NSMenu, _ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
     private func submenu(_ menu: NSMenu, title: String, key: String) {
@@ -100,7 +107,10 @@ import Security
     @objc func selectItem(_ sender: NSMenuItem) { guard let item = sender.representedObject as? [String:String], let uri = item["uri"], let kind = item["kind"] else { return }; enqueue(["type":"select", "uri":uri, "kind":kind]) }
     @objc func search() { NSApp.activate(ignoringOtherApps: true); let alert = NSAlert(); alert.messageText = "Search Spotify"; alert.informativeText = "Enter a song or artist name."; alert.addButton(withTitle:"Search"); alert.addButton(withTitle:"Cancel"); let field = NSTextField(frame: NSRect(x:0,y:0,width:280,height:24)); alert.accessoryView = field; alert.window.initialFirstResponder = field; if alert.runModal() == .alertFirstButtonReturn { let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); if !value.isEmpty { snapshot["results"] = [["name":"Searching…"]]; enqueue(["type":"search", "query":value]) } } }
     @objc func refreshLibrary() { enqueue(["type":"refresh"]) }
-    @objc func previousTrack() { enqueue(["type":"previous"]) }; @objc func togglePlayback() { enqueue(["type":"toggle"]) }; @objc func nextTrack() { enqueue(["type":"next"]) }; @objc func signOut() { enqueue(["type":"logout"]); openPlayer() }
+    @objc func previousTrack() { enqueue(["type":"previous"]) }; @objc func togglePlayback() { enqueue(["type":"toggle"]) }; @objc func nextTrack() { enqueue(["type":"next"]) }; @objc func signOut() {
+        enqueue(["type":"logout"])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.useWindowedChrome() }
+    }
     private func enqueue(_ command: [String:String]) { queue.async { [weak self] in guard let self = self else { return }; if self.commands.count < 20 { self.commands.append(command) } } }
     private func receive(_ connection: NWConnection, _ buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
@@ -137,7 +147,7 @@ import Security
         } else if internalRequest && method == "POST" && path == "/auth", let data = (try? JSONSerialization.jsonObject(with:body)) as? [String:String] {
             if !self.saveKey(data["refresh"] ?? "") { status = "500 Internal Server Error" }
         } else if internalRequest && method == "POST" && path == "/minimize" {
-            DispatchQueue.main.async { self.hideDedicatedChrome(interactive: false) }
+            DispatchQueue.main.async { self.playerReady() }
         } else if internalRequest && method == "POST" && path == "/quit-ack" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.finishQuit() }
         } else { status = "404 Not Found" }
@@ -155,6 +165,74 @@ import Security
         var item = query; item[kSecValueData as String] = Data(value.utf8)
         return SecItemAdd(item as CFDictionary,nil) == errSecSuccess
     }
+    private func chromeProfile() throws -> URL {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let profile = support.appendingPathComponent("Omoni Music Player/Chrome Profile", isDirectory: true)
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return profile
+    }
+    private func startPreferredPlayer() {
+        if prefersHeadless, let token = readKey(), !token.isEmpty { startHeadlessChrome() }
+        else { openPlayer() }
+    }
+    private func playerReady() {
+        if headlessProcess?.isRunning == true { return }
+        hideDedicatedChrome(interactive: false)
+        if prefersHeadless, let token = readKey(), !token.isEmpty, !switchingPlayer {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.switchPlayer(toHeadless: true) }
+        }
+    }
+    private func startHeadlessChrome() {
+        guard headlessProcess?.isRunning != true else { return }
+        guard let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome"), let executable = Bundle(url: chromeURL)?.executableURL else {
+            snapshot["message"] = "Install Google Chrome to use Omoni."; updatePlayIcon(); return
+        }
+        do {
+            let profile = try chromeProfile()
+            let process = Process(); process.executableURL = executable
+            process.arguments = ["--user-data-dir=\(profile.path)", "--headless=new", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "http://127.0.0.1:8888/"]
+            if let discard = FileHandle(forWritingAtPath: "/dev/null") { process.standardOutput = discard; process.standardError = discard }
+            process.terminationHandler = { [weak self] ended in
+                DispatchQueue.main.async {
+                    guard let self = self, self.headlessProcess === ended, !self.switchingPlayer, !self.quitting else { return }
+                    self.headlessProcess = nil
+                    self.snapshot["message"] = "Hidden Chrome stopped. Choose Use Chrome Window Instead."
+                    self.updatePlayIcon()
+                }
+            }
+            try process.run(); headlessProcess = process
+            snapshot["message"] = "Starting hidden Chrome…"; updatePlayIcon()
+        } catch {
+            snapshot["message"] = "Could not start hidden Chrome. Choose Use Chrome Window Instead."
+            updatePlayIcon()
+        }
+    }
+    @objc func useWindowedChrome() { UserDefaults.standard.set(false, forKey: headlessPreference); switchPlayer(toHeadless: false) }
+    @objc func useHeadlessChrome() { UserDefaults.standard.set(true, forKey: headlessPreference); switchPlayer(toHeadless: true) }
+    private func switchPlayer(toHeadless: Bool) {
+        guard !switchingPlayer, !quitting else { return }
+        if toHeadless && headlessProcess?.isRunning == true { return }
+        if !toHeadless, let app = chromeApp, !app.isTerminated { _ = app.unhide(); _ = app.activate(options: [.activateIgnoringOtherApps]); return }
+        if toHeadless && (readKey() ?? "").isEmpty {
+            snapshot["message"] = "Sign in first; Omoni will then try hidden Chrome."; updatePlayIcon(); openPlayer(); return
+        }
+        switchingPlayer = true
+        snapshot["message"] = toHeadless ? "Switching to hidden Chrome…" : "Opening Chrome window…"; updatePlayIcon()
+        let oldHeadless = headlessProcess; let oldWindow = chromeApp
+        if let p = oldHeadless, p.isRunning { p.terminate() }
+        if let app = oldWindow, !app.isTerminated { _ = app.terminate() }
+        waitForPlayerExit(oldHeadless, oldWindow, toHeadless: toHeadless, attempts: 40)
+    }
+    private func waitForPlayerExit(_ process: Process?, _ app: NSRunningApplication?, toHeadless: Bool, attempts: Int) {
+        guard !quitting else { switchingPlayer = false; return }
+        if process?.isRunning == true || (app != nil && app?.isTerminated == false) {
+            guard attempts > 0 else { switchingPlayer = false; snapshot["message"] = "Couldn’t switch Chrome modes. Quit and reopen Omoni."; updatePlayIcon(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.waitForPlayerExit(process, app, toHeadless: toHeadless, attempts: attempts - 1) }
+            return
+        }
+        headlessProcess = nil; chromeApp = nil; switchingPlayer = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if toHeadless { self.startHeadlessChrome() } else { self.openPlayer() } }
+    }
     @objc func openPlayer() {
         if let app = chromeApp, !app.isTerminated {
             _ = app.unhide(); _ = app.activate(options: [.activateIgnoringOtherApps]); return
@@ -166,9 +244,7 @@ import Security
             alert.runModal(); return
         }
         do {
-            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            let profile = support.appendingPathComponent("Omoni Music Player/Chrome Profile", isDirectory: true)
-            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let profile = try chromeProfile()
             let existing = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").map { $0.processIdentifier })
             let config = NSWorkspace.OpenConfiguration()
             config.createsNewApplicationInstance = true
@@ -200,7 +276,7 @@ import Security
         NSApp.activate(ignoringOtherApps: true)
     }
     @objc func hidePlayer() { playerWindow?.orderOut(nil) }
-    @objc func showSignIn() { openPlayer() }
+    @objc func showSignIn() { useWindowedChrome() }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === playerWindow { sender.orderOut(nil); return false }
         return true
@@ -239,6 +315,10 @@ import Security
         }
     }
     private func closeDedicatedChrome() -> Bool {
+        if let process = headlessProcess {
+            if process.isRunning { process.terminate() }
+            return true
+        }
         guard let app = chromeApp else { return false }
         if app.isTerminated { return true }
         return app.terminate()
@@ -263,5 +343,9 @@ import Security
         _ = closeDedicatedChrome()
         NSApplication.shared.terminate(nil)
     }
-    func applicationWillTerminate(_ notification: Notification) { listener?.cancel() }
+    func applicationWillTerminate(_ notification: Notification) {
+        listener?.cancel()
+        if let process = headlessProcess, process.isRunning { process.terminate() }
+        if let app = chromeApp, !app.isTerminated { _ = app.terminate() }
+    }
 }
