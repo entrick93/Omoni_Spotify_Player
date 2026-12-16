@@ -2,11 +2,16 @@ import AppKit
 import Network
 import Security
 
-@main final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@main final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private var listener: NWListener?
     private var statusItem: NSStatusItem?
     private var playButton: NSButton?
     private var libraryMenu: NSMenu?
+    private var playerWindow: NSWindow?
+    private var playerTitle: NSTextField?
+    private var playerArtist: NSTextField?
+    private var playerStatus: NSTextField?
+    private var windowPlayButton: NSButton?
     private let queue = DispatchQueue(label: "com.omoni.web.server")
     private var commands: [[String: String]] = []
     private var snapshot: [String: Any] = [:]
@@ -55,6 +60,11 @@ import Security
         let label = playing ? "Pause" : "Play"
         playButton?.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: label)
         playButton?.image?.isTemplate = true; playButton?.toolTip = label; playButton?.setAccessibilityLabel(label)
+        windowPlayButton?.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: label)
+        windowPlayButton?.toolTip = label; windowPlayButton?.setAccessibilityLabel(label)
+        playerTitle?.stringValue = snapshot["title"] as? String ?? "Omoni Music Player"
+        playerArtist?.stringValue = snapshot["artist"] as? String ?? "Connect Spotify to get started"
+        playerStatus?.stringValue = snapshot["message"] as? String ?? ""
     }
     func menuWillOpen(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -74,7 +84,7 @@ import Security
         submenu(menu, title: "Liked Songs", key: "liked")
         add(menu, "Refresh Library", #selector(refreshLibrary))
         if let problem = snapshot["message"] as? String, !problem.isEmpty { menu.addItem(.separator()); let m = NSMenuItem(title: String(problem.prefix(80)), action: nil, keyEquivalent: ""); m.isEnabled = false; menu.addItem(m) }
-        menu.addItem(.separator()); add(menu, "Show Omoni Window", #selector(showPlayer)); add(menu, "Hide Omoni Window", #selector(hidePlayer)); add(menu, "Sign Out", #selector(signOut)); add(menu, "Quit Omoni", #selector(quit))
+        menu.addItem(.separator()); add(menu, "Show Player Window", #selector(showPlayer)); add(menu, "Hide Player Window", #selector(hidePlayer)); add(menu, "Show Spotify Sign-in", #selector(showSignIn)); add(menu, "Sign Out", #selector(signOut)); add(menu, "Quit Omoni", #selector(quit))
     }
     private func add(_ menu: NSMenu, _ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
     private func submenu(_ menu: NSMenu, title: String, key: String) {
@@ -90,7 +100,7 @@ import Security
     @objc func selectItem(_ sender: NSMenuItem) { guard let item = sender.representedObject as? [String:String], let uri = item["uri"], let kind = item["kind"] else { return }; enqueue(["type":"select", "uri":uri, "kind":kind]) }
     @objc func search() { NSApp.activate(ignoringOtherApps: true); let alert = NSAlert(); alert.messageText = "Search Spotify"; alert.informativeText = "Enter a song or artist name."; alert.addButton(withTitle:"Search"); alert.addButton(withTitle:"Cancel"); let field = NSTextField(frame: NSRect(x:0,y:0,width:280,height:24)); alert.accessoryView = field; alert.window.initialFirstResponder = field; if alert.runModal() == .alertFirstButtonReturn { let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); if !value.isEmpty { snapshot["results"] = [["name":"Searching…"]]; enqueue(["type":"search", "query":value]) } } }
     @objc func refreshLibrary() { enqueue(["type":"refresh"]) }
-    @objc func previousTrack() { enqueue(["type":"previous"]) }; @objc func togglePlayback() { enqueue(["type":"toggle"]) }; @objc func nextTrack() { enqueue(["type":"next"]) }; @objc func signOut() { enqueue(["type":"logout"]); showPlayer() }
+    @objc func previousTrack() { enqueue(["type":"previous"]) }; @objc func togglePlayback() { enqueue(["type":"toggle"]) }; @objc func nextTrack() { enqueue(["type":"next"]) }; @objc func signOut() { enqueue(["type":"logout"]); openPlayer() }
     private func enqueue(_ command: [String:String]) { queue.async { [weak self] in guard let self = self else { return }; if self.commands.count < 20 { self.commands.append(command) } } }
     private func receive(_ connection: NWConnection, _ buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
@@ -183,12 +193,43 @@ import Security
             let alert = NSAlert(); alert.messageText = "Couldn’t prepare Omoni’s Chrome profile"; alert.informativeText = error.localizedDescription; alert.runModal()
         }
     }
-    @objc func showPlayer() { openPlayer() }
-    @objc func hidePlayer() { hideDedicatedChrome(interactive: true) }
+    @objc func showPlayer() {
+        if playerWindow == nil { createPlayerWindow() }
+        updatePlayIcon()
+        playerWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc func hidePlayer() { playerWindow?.orderOut(nil) }
+    @objc func showSignIn() { openPlayer() }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === playerWindow { sender.orderOut(nil); return false }
+        return true
+    }
+    private func createPlayerWindow() {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 220), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = "Omoni Music Player"; w.isReleasedWhenClosed = false; w.delegate = self
+        w.appearance = NSAppearance(named: .darkAqua); w.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 1)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 220)); w.contentView = content
+        let title = NSTextField(labelWithString: "Omoni Music Player"); title.frame = NSRect(x: 24, y: 150, width: 372, height: 30)
+        title.font = NSFont.systemFont(ofSize: 22, weight: .bold); title.lineBreakMode = .byTruncatingTail; content.addSubview(title); playerTitle = title
+        let artist = NSTextField(labelWithString: "Connect Spotify to get started"); artist.frame = NSRect(x: 24, y: 124, width: 372, height: 22)
+        artist.font = NSFont.systemFont(ofSize: 14); artist.textColor = .secondaryLabelColor; artist.lineBreakMode = .byTruncatingTail; content.addSubview(artist); playerArtist = artist
+        func control(_ symbol: String, _ label: String, _ x: CGFloat, _ action: Selector) -> NSButton {
+            let button = NSButton(frame: NSRect(x: x, y: 65, width: 46, height: 40)); button.isBordered = false
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label); button.imagePosition = .imageOnly
+            button.toolTip = label; button.setAccessibilityLabel(label); button.target = self; button.action = action; content.addSubview(button); return button
+        }
+        _ = control("backward.end.fill", "Previous track", 108, #selector(previousTrack))
+        windowPlayButton = control("play.fill", "Play", 187, #selector(togglePlayback))
+        _ = control("forward.end.fill", "Next track", 266, #selector(nextTrack))
+        let status = NSTextField(labelWithString: "Choose music from the Omoni menu bar."); status.frame = NSRect(x: 24, y: 20, width: 372, height: 30)
+        status.font = NSFont.systemFont(ofSize: 11); status.textColor = .secondaryLabelColor; status.lineBreakMode = .byTruncatingTail; status.maximumNumberOfLines = 2; content.addSubview(status); playerStatus = status
+        w.center(); playerWindow = w
+    }
     private func hideDedicatedChrome(interactive: Bool) {
         guard let app = chromeApp, !app.isTerminated else {
             if launchingChrome { hideWhenReady = true; return }
-            if interactive { let alert = NSAlert(); alert.messageText = "Omoni’s player isn’t open"; alert.informativeText = "Choose Show Omoni Window to reopen it."; alert.runModal() }
+            if interactive { let alert = NSAlert(); alert.messageText = "Omoni’s player isn’t open"; alert.informativeText = "Choose Show Spotify Sign-in to reopen it."; alert.runModal() }
             return
         }
         if !app.hide() && interactive {
