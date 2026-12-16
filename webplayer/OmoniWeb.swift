@@ -60,7 +60,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert(); alert.messageText = "Omoni couldn’t start"; alert.informativeText = error.localizedDescription; alert.runModal(); NSApplication.shared.terminate(nil)
         }
     }
-    @objc func openPlayer() { if let url = URL(string: "http://127.0.0.1:8888/") { NSWorkspace.shared.open(url) } }
+    @objc func openPlayer() {
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome"),
+              let chrome = Bundle(url: appURL)?.executableURL else {
+            let alert = NSAlert()
+            alert.messageText = "Google Chrome is needed"
+            alert.informativeText = "Install Google Chrome, then open Omoni Web again. Omoni uses Chrome for Spotify playback."
+            alert.runModal()
+            return
+        }
+        let process = Process()
+        process.executableURL = chrome
+        process.arguments = ["--app=http://127.0.0.1:8888/", "--window-size=780,460"]
+        do { try process.run() } catch {
+            let alert = NSAlert(); alert.messageText = "Couldn’t open Chrome"; alert.informativeText = error.localizedDescription; alert.runModal()
+        }
+    }
     @objc func quit() { NSApplication.shared.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) { listener?.cancel() }
 }
