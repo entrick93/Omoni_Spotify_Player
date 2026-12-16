@@ -17,7 +17,7 @@ jobs:
           mkdir -p 'Omoni Web.app/Contents/MacOS' 'Omoni Web.app/Contents/Resources'
           cp webplayer/Info.plist 'Omoni Web.app/Contents/Info.plist'
           cp webplayer/index.html 'Omoni Web.app/Contents/Resources/index.html'
-          xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework AppKit -framework Network webplayer/OmoniWeb.swift -o 'Omoni Web.app/Contents/MacOS/OmoniWeb'
+          xcrun swiftc -target x86_64-apple-macosx12.0 -parse-as-library -O -framework AppKit -framework Network -framework Security -framework ApplicationServices webplayer/OmoniWeb.swift -o 'Omoni Web.app/Contents/MacOS/OmoniWeb'
           codesign --force --deep --sign - 'Omoni Web.app'
           mkdir -p package
           cp -R 'Omoni Web.app' package/
