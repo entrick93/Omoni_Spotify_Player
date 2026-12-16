@@ -173,7 +173,7 @@ import Security
             let config = NSWorkspace.OpenConfiguration()
             config.createsNewApplicationInstance = true
             config.activates = true
-            config.arguments = ["--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--app=http://127.0.0.1:8888/", "--window-size=780,460"]
+            config.arguments = ["--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--app=http://127.0.0.1:8888/", "--window-size=780,460"]
             launchingChrome = true
             NSWorkspace.shared.openApplication(at: chromeURL, configuration: config) { [weak self] app, error in
                 DispatchQueue.main.async {
