@@ -1,7 +1,6 @@
 import AppKit
 import Network
 import Security
-import ApplicationServices
 
 @main final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var listener: NWListener?
@@ -13,6 +12,9 @@ import ApplicationServices
     private var snapshot: [String: Any] = [:]
     private let service = "com.omoni.web.spotify"
     private var quitting = false
+    private var chromeApp: NSRunningApplication?
+    private var launchingChrome = false
+    private var hideWhenReady = false
     static func main() { let app = NSApplication.shared; let delegate = AppDelegate(); app.delegate = delegate; app.setActivationPolicy(.accessory); app.run(); _ = delegate }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Keep all four controls together so macOS cannot separate them.
@@ -125,7 +127,7 @@ import ApplicationServices
         } else if internalRequest && method == "POST" && path == "/auth", let data = (try? JSONSerialization.jsonObject(with:body)) as? [String:String] {
             if !self.saveKey(data["refresh"] ?? "") { status = "500 Internal Server Error" }
         } else if internalRequest && method == "POST" && path == "/minimize" {
-            DispatchQueue.main.async { self.minimizeOmoni(interactive: false) }
+            DispatchQueue.main.async { self.hideDedicatedChrome(interactive: false) }
         } else if internalRequest && method == "POST" && path == "/quit-ack" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.finishQuit() }
         } else { status = "404 Not Found" }
@@ -144,71 +146,61 @@ import ApplicationServices
         return SecItemAdd(item as CFDictionary,nil) == errSecSuccess
     }
     @objc func openPlayer() {
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.google.Chrome"), let chrome = Bundle(url:appURL)?.executableURL else { let alert = NSAlert(); alert.messageText = "Google Chrome is needed"; alert.informativeText = "Install Google Chrome, then open Omoni again."; alert.runModal(); return }
-        let process = Process(); process.executableURL = chrome; process.arguments = ["--app=http://127.0.0.1:8888/", "--window-size=780,460"]
-        do { try process.run() } catch { let alert = NSAlert(); alert.messageText = "Couldn’t open Chrome"; alert.informativeText = error.localizedDescription; alert.runModal() }
-    }
-    @objc func showPlayer() { if !setMinimized(false) { openPlayer() } }
-    @objc func hidePlayer() { minimizeOmoni(interactive: true) }
-    private func minimizeOmoni(interactive: Bool) {
-        guard AXIsProcessTrusted() else {
-            if interactive {
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert(); alert.messageText = "Omoni cannot access window controls yet"
-                alert.informativeText = "In System Preferences → Security & Privacy → Privacy → Accessibility, enable this exact copy of Omoni. If it is already checked, remove the old Omoni entry and add this copy again, then quit and reopen Omoni.\n\nCurrent app: \(Bundle.main.bundleURL.path)"
-                alert.addButton(withTitle: "Open Privacy Settings"); alert.addButton(withTitle: "Show This App"); alert.addButton(withTitle: "Not Now")
-                let choice = alert.runModal()
-                if choice == .alertFirstButtonReturn, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
-                else if choice == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+        if let app = chromeApp, !app.isTerminated {
+            _ = app.unhide(); _ = app.activate(options: [.activateIgnoringOtherApps]); return
+        }
+        guard !launchingChrome else { return }
+        guard let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
+            let alert = NSAlert(); alert.messageText = "Google Chrome is needed"
+            alert.informativeText = "Install Google Chrome, then open Omoni Music Player again."
+            alert.runModal(); return
+        }
+        do {
+            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let profile = support.appendingPathComponent("Omoni Music Player/Chrome Profile", isDirectory: true)
+            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let existing = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").map { $0.processIdentifier })
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            config.activates = true
+            config.arguments = ["--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--app=http://127.0.0.1:8888/", "--window-size=780,460"]
+            launchingChrome = true
+            NSWorkspace.shared.openApplication(at: chromeURL, configuration: config) { [weak self] app, error in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.launchingChrome = false
+                    guard let app = app, error == nil, !existing.contains(app.processIdentifier) else {
+                        self.hideWhenReady = false
+                        let alert = NSAlert(); alert.messageText = "Couldn’t open a separate Omoni player"
+                        alert.informativeText = error?.localizedDescription ?? "Quit any previous Omoni player window, then reopen Omoni. Your regular Chrome windows will not be closed."
+                        alert.runModal(); return
+                    }
+                    self.chromeApp = app
+                    if self.hideWhenReady { self.hideWhenReady = false; self.hideDedicatedChrome(interactive: false) }
+                }
             }
+        } catch {
+            let alert = NSAlert(); alert.messageText = "Couldn’t prepare Omoni’s Chrome profile"; alert.informativeText = error.localizedDescription; alert.runModal()
+        }
+    }
+    @objc func showPlayer() { openPlayer() }
+    @objc func hidePlayer() { hideDedicatedChrome(interactive: true) }
+    private func hideDedicatedChrome(interactive: Bool) {
+        guard let app = chromeApp, !app.isTerminated else {
+            if launchingChrome { hideWhenReady = true; return }
+            if interactive { let alert = NSAlert(); alert.messageText = "Omoni’s player isn’t open"; alert.informativeText = "Choose Show Omoni Window to reopen it."; alert.runModal() }
             return
         }
-        if !setMinimized(true) && interactive {
-            let alert = NSAlert(); alert.messageText = "Omoni’s window wasn’t found"
-            alert.informativeText = "Open Omoni Music Player in Chrome, then try Hide Omoni Window again. Other Chrome windows will stay open."
+        if !app.hide() && interactive {
+            let alert = NSAlert(); alert.messageText = "Couldn’t hide Omoni’s player"
+            alert.informativeText = "Try choosing Hide Omoni Window again. Your other Chrome windows are not affected."
             alert.runModal()
         }
     }
-    private func playerWindows() -> [(NSRunningApplication, AXUIElement)] {
-        guard AXIsProcessTrusted() else { return [] }
-        var found: [(NSRunningApplication, AXUIElement)] = []
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier:"com.google.Chrome") {
-            let ax = AXUIElementCreateApplication(app.processIdentifier); var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(ax,kAXWindowsAttribute as CFString,&value) == .success, let windows = value as? [AXUIElement] else { continue }
-            for window in windows {
-                var value: CFTypeRef?; AXUIElementCopyAttributeValue(window,kAXTitleAttribute as CFString,&value)
-                let title = (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if title == "Omoni Music Player" || title == "Omoni Music Player - Google Chrome" || title == "Omoni" || title == "Omoni - Google Chrome" {
-                    found.append((app, window))
-                }
-            }
-        }
-        return found
-    }
-    private func setMinimized(_ minimized: Bool) -> Bool {
-        var changed = false
-        for (app, window) in playerWindows() {
-            let result = AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,minimized ? kCFBooleanTrue : kCFBooleanFalse)
-            if result == .success { changed = true; if !minimized { app.activate(options:[.activateIgnoringOtherApps]) } }
-            else if minimized {
-                var button: CFTypeRef?
-                if AXUIElementCopyAttributeValue(window,kAXMinimizeButtonAttribute as CFString,&button) == .success, let button = button, CFGetTypeID(button) == AXUIElementGetTypeID() {
-                    if AXUIElementPerformAction(button as! AXUIElement,kAXPressAction as CFString) == .success { changed = true }
-                }
-            }
-        }
-        return changed
-    }
-    private func closePlayerWindows() -> Bool {
-        let windows = playerWindows(); guard !windows.isEmpty else { return false }
-        var closed = false
-        for (_, window) in windows {
-            var button: CFTypeRef?
-            if AXUIElementCopyAttributeValue(window,kAXCloseButtonAttribute as CFString,&button) == .success, let button = button, CFGetTypeID(button) == AXUIElementGetTypeID() {
-                if AXUIElementPerformAction(button as! AXUIElement,kAXPressAction as CFString) == .success { closed = true }
-            }
-        }
-        return closed
+    private func closeDedicatedChrome() -> Bool {
+        guard let app = chromeApp else { return false }
+        if app.isTerminated { return true }
+        return app.terminate()
     }
     @objc func quit() {
         guard !quitting else { return }
@@ -216,7 +208,7 @@ import ApplicationServices
         queue.async { self.commands.removeAll(); self.commands.append(["type":"shutdown"]) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             guard self.quitting else { return }
-            if self.closePlayerWindows() { self.quitting = false; NSApplication.shared.terminate(nil); return }
+            if self.closeDedicatedChrome() { self.quitting = false; NSApplication.shared.terminate(nil); return }
             self.quitting = false
             let alert = NSAlert(); alert.messageText = "Omoni couldn’t reach its player"
             alert.informativeText = "If music is still playing, close the Omoni Music Player window in Chrome. You can then quit Omoni."
@@ -227,7 +219,7 @@ import ApplicationServices
     private func finishQuit() {
         guard quitting else { return }
         quitting = false
-        _ = closePlayerWindows()
+        _ = closeDedicatedChrome()
         NSApplication.shared.terminate(nil)
     }
     func applicationWillTerminate(_ notification: Notification) { listener?.cancel() }
